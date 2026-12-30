@@ -1,5 +1,5 @@
 import type { ChangeSet } from './types.js';
-import { clip } from './text.js';
+import { clip, clipPair } from './text.js';
 
 export interface PromptOptions {
   /** Who reads the changelog, e.g. "end users", "the support team". */
@@ -13,10 +13,24 @@ export interface PromptOptions {
   maxValueLength?: number;
   /** Extra house-style rules appended to the system prompt. */
   styleNotes?: string;
+  /** Hard limit on the user message. Values are shortened, then changes dropped, until it fits. */
+  maxUserLength?: number;
 }
 
 /** Build the system and user messages. Deterministic, so it's easy to snapshot-test. */
 export function buildPrompt(set: ChangeSet, opts: PromptOptions = {}) {
+  const limit = opts.maxUserLength ?? Infinity;
+  let { maxChanges = 60, maxValueLength = 240 } = opts;
+  let prompt = compose(set, { ...opts, maxChanges, maxValueLength });
+  while (prompt.user.length > limit && (maxValueLength > 40 || maxChanges > 1)) {
+    if (maxValueLength > 40) maxValueLength = Math.max(40, maxValueLength >> 1);
+    else maxChanges = Math.max(1, Math.floor(maxChanges * 0.8));
+    prompt = compose(set, { ...opts, maxChanges, maxValueLength });
+  }
+  return prompt;
+}
+
+function compose(set: ChangeSet, opts: PromptOptions = {}) {
   const { audience = 'readers of this document', subject = 'document', maxBullets = 6, maxChanges = 60, maxValueLength = 240 } = opts;
 
   const system = [
@@ -35,11 +49,14 @@ export function buildPrompt(set: ChangeSet, opts: PromptOptions = {}) {
 
   const lines: string[] = [];
   set.changes.slice(0, maxChanges).forEach((c) => {
-    if (c.kind === 'added') lines.push(`ADDED ${c.collection} "${c.label}"`);
-    else if (c.kind === 'removed') lines.push(`REMOVED ${c.collection} "${c.label}"`);
+    if (c.kind === 'added') lines.push(`ADDED ${c.collection} "${clip(c.label, 100)}"`);
+    else if (c.kind === 'removed') lines.push(`REMOVED ${c.collection} "${clip(c.label, 100)}"`);
     else {
-      lines.push(`CHANGED ${c.collection} "${c.label}"`);
-      c.fields.forEach((f) => lines.push(`  ${f.field}: ${clip(f.before, maxValueLength)} -> ${clip(f.after, maxValueLength)}`));
+      lines.push(`CHANGED ${c.collection} "${clip(c.label, 100)}"`);
+      c.fields.forEach((f) => {
+        const [before, after] = clipPair(f.before, f.after, maxValueLength);
+        lines.push(`  ${f.field}: ${before} -> ${after}`);
+      });
     }
   });
   const hidden = set.changes.length - Math.min(set.changes.length, maxChanges);

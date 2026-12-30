@@ -1,34 +1,23 @@
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
-
-/**
- * Turn rich-text HTML (release notes, descriptions) into readable plain text:
- * paragraphs become blank-line separated, list items become "- " bullets, tags and entities are cleaned up.
- */
-export function htmlToText(html: string): string {
-  if (!html) return '';
-  let s = html
-    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<li[^>]*>/gi, '\n- ')
-    .replace(/<\/(p|div|h[1-6]|ul|ol|blockquote|tr)>/gi, '\n\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&(#\d+|#x[0-9a-f]+|\w+);/gi, (m, code: string) => {
-      if (code[0] === '#') {
-        const n = code[1]?.toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
-        return Number.isFinite(n) ? String.fromCodePoint(n) : m;
-      }
-      return ENTITIES[code.toLowerCase()] ?? m;
-    });
-  s = s
-    .split('\n')
-    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n');
-  return s.trim();
-}
-
 /** Shorten long values so one huge field can't blow up a prompt. */
 export const clip = (value: unknown, max: number): string => {
   const text = typeof value === 'string' ? value : value === undefined ? '(none)' : JSON.stringify(value);
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 };
+
+/**
+ * Shorten a before/after pair around the first place they differ. Clipping both from the start
+ * would show two identical strings whenever the edit is deep inside a long text.
+ */
+export function clipPair(before: unknown, after: unknown, max: number): [string, string] {
+  if (typeof before !== 'string' || typeof after !== 'string') return [clip(before, max), clip(after, max)];
+  if (before.length <= max && after.length <= max) return [before, after];
+  let same = 0;
+  while (same < before.length && same < after.length && before[same] === after[same]) same++;
+  let start = Math.max(0, same - Math.min(40, max >> 2));
+  if (start > 0) {
+    const space = before.indexOf(' ', start);
+    start = space >= 0 && space < same ? space + 1 : start;
+  }
+  const cut = (s: string) => clip(start > 0 ? `…${s.slice(start)}` : s, max);
+  return [cut(before), cut(after)];
+}

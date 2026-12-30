@@ -5,6 +5,8 @@ export interface GenerateOptions extends PromptOptions {
   provider: Provider;
   /** Abort the model call after this many ms (default 20000). */
   timeoutMs?: number;
+  /** Lets the caller give up early. */
+  signal?: AbortSignal;
   /** Called with the reason when generation fails. Generation itself never throws. */
   onError?: (error: unknown) => void;
 }
@@ -36,7 +38,7 @@ export function validateDraft(value: unknown, maxBullets: number): ChangelogDraf
 /**
  * Ask the model to word a changelog for a ChangeSet.
  * Returns null on any failure (timeout, bad JSON, provider error) so callers can fall back
- * to `toMarkdown()` or ship without notes, never a half-written changelog or a thrown error.
+ * to `plainNotes()` or ship without notes, never a half-written changelog or a thrown error.
  */
 export async function generateChangelog(set: ChangeSet, opts: GenerateOptions): Promise<ChangelogResult | null> {
   const maxBullets = opts.maxBullets ?? 6;
@@ -45,6 +47,9 @@ export async function generateChangelog(set: ChangeSet, opts: GenerateOptions): 
   const { system, user } = buildPrompt(set, opts);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 20_000);
+  const giveUp = () => controller.abort();
+  opts.signal?.addEventListener('abort', giveUp);
+  if (opts.signal?.aborted) giveUp();
   try {
     const out = await opts.provider({ system, user, signal: controller.signal });
     const draft = validateDraft(typeof out === 'string' ? extractJson(out) : out, maxBullets);
@@ -54,5 +59,6 @@ export async function generateChangelog(set: ChangeSet, opts: GenerateOptions): 
     return null;
   } finally {
     clearTimeout(timer);
+    opts.signal?.removeEventListener('abort', giveUp);
   }
 }
