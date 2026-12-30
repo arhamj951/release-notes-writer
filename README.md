@@ -6,7 +6,7 @@ Edit a document and the app shows exactly what changed since the last published 
 
 ![Release Notes Writer: the draft on the left, and on the right each change marked word by word, with old text struck out and new text underlined](docs/screenshot.png)
 
-I built this feature in production, inside a content platform where every published version needed notes for its readers. This is a standalone rebuild of the idea, written from scratch.
+An original app, designed and written from scratch. It explores how to turn the changes in a document into notes its readers will understand.
 
 ## What you can do
 
